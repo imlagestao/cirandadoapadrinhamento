@@ -1,7 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { sugerirPadrinhos } from "@/lib/extratos/sugestao";
 import BuscaExtratos from "./BuscaExtratos";
-import ConciliacaoItem from "./ConciliacaoItem";
+import ConciliacaoItem, { type DivisaoHabitual } from "./ConciliacaoItem";
 import CorrigirMensalidadesButton from "./CorrigirMensalidadesButton";
 import CorrigirMensalidadesFaltandoButton from "./CorrigirMensalidadesFaltandoButton";
 import CorrigirNomesButton from "./CorrigirNomesButton";
@@ -45,6 +45,7 @@ export default async function ExtratosPage() {
     { data: ignorados },
     { data: cobertura },
     { data: apelidos },
+    { data: conciliacoesTodas },
   ] = await Promise.all([
     supabase.from("padrinhos").select("id, nome").order("nome"),
     supabase.from("apadrinhamentos").select("padrinho_id"),
@@ -76,7 +77,56 @@ export default async function ExtratosPage() {
       .select("data, contas_bancarias(nome)")
       .eq("tipo", "entrada"),
     supabase.from("apelidos_transacao").select("nome_normalizado, padrinho_id"),
+    supabase
+      .from("conciliacoes")
+      .select("transacao_id, padrinho_id, valor_parte, padrinhos(nome), transacoes(data)"),
   ]);
+
+  // Transações que já foram divididas entre padrinhos no passado: guarda, pra
+  // cada padrinho envolvido, a divisão mais recente — assim a conciliação
+  // avisa quando aparecer de novo o PIX de alguém que costuma dividir.
+  type ConciliacaoHistorico = {
+    transacao_id: string;
+    padrinho_id: string;
+    valor_parte: number | null;
+    padrinhos: { nome: string } | null;
+    transacoes: { data: string } | null;
+  };
+  const partesPorTransacao = new Map<string, ConciliacaoHistorico[]>();
+  for (const c of (conciliacoesTodas ?? []) as unknown as ConciliacaoHistorico[]) {
+    if (!partesPorTransacao.has(c.transacao_id)) {
+      partesPorTransacao.set(c.transacao_id, []);
+    }
+    partesPorTransacao.get(c.transacao_id)!.push(c);
+  }
+  type DivisaoPassada = { data: string; chave: string; partes: DivisaoHabitual["partes"] };
+  const divisoesPorPadrinho = new Map<string, DivisaoPassada[]>();
+  for (const partes of partesPorTransacao.values()) {
+    if (partes.length < 2) continue;
+    const divisao: DivisaoPassada = {
+      data: partes[0].transacoes?.data ?? "",
+      chave: partes.map((p) => p.padrinho_id).sort().join(),
+      partes: partes.map((p) => ({
+        padrinhoId: p.padrinho_id,
+        nome: p.padrinhos?.nome ?? "—",
+        valor: p.valor_parte,
+      })),
+    };
+    for (const p of partes) {
+      if (!divisoesPorPadrinho.has(p.padrinho_id)) {
+        divisoesPorPadrinho.set(p.padrinho_id, []);
+      }
+      divisoesPorPadrinho.get(p.padrinho_id)!.push(divisao);
+    }
+  }
+  const divisoesHabituais: Record<string, DivisaoHabitual> = {};
+  for (const [padrinhoId, divisoes] of divisoesPorPadrinho) {
+    const maisRecente = divisoes.reduce((a, b) => (b.data > a.data ? b : a));
+    divisoesHabituais[padrinhoId] = {
+      partes: maisRecente.partes,
+      vezes: divisoes.filter((d) => d.chave === maisRecente.chave).length,
+    };
+  }
 
   const afilhadosPorPadrinho = new Map<string, number>();
   for (const a of apadrinhamentos ?? []) {
@@ -236,6 +286,7 @@ export default async function ExtratosPage() {
                 : []
             }
             padrinhosDisponiveis={listaPadrinhos}
+            divisoesHabituais={divisoesHabituais}
           />
         ))}
         {listaPendentes.length === 0 && (

@@ -16,6 +16,11 @@ type Transacao = {
   valor: number;
 };
 
+export type DivisaoHabitual = {
+  partes: { padrinhoId: string; nome: string; valor: number | null }[];
+  vezes: number;
+};
+
 function formataData(iso: string): string {
   const [ano, mes, dia] = iso.split("-");
   return `${dia}/${mes}/${ano}`;
@@ -83,6 +88,7 @@ export default function ConciliacaoItem({
   transacao,
   sugestoes,
   padrinhosDisponiveis,
+  divisoesHabituais,
 }: {
   transacao: Transacao;
   sugestoes: SugestaoPadrinho[];
@@ -92,6 +98,7 @@ export default function ConciliacaoItem({
     afilhados: number;
     mesesPagos: string[];
   }[];
+  divisoesHabituais: Record<string, DivisaoHabitual>;
 }) {
   const [isPending, startTransition] = useTransition();
   const [feito, setFeito] = useState(false);
@@ -168,6 +175,18 @@ export default function ConciliacaoItem({
     setPartes((atual) => atual.filter((_, i) => i !== indice));
   }
 
+  function aplicarDivisaoHabitual(divisao: DivisaoHabitual) {
+    const somaAnterior = divisao.partes.reduce((acc, p) => acc + (p.valor ?? 0), 0);
+    const mesmoTotal = Math.abs(somaAnterior - transacao.valor) < 0.01;
+    setPartes(
+      divisao.partes.map((p) => ({
+        padrinhoId: p.padrinhoId,
+        valor: mesmoTotal && p.valor != null ? String(p.valor).replace(".", ",") : "",
+      })),
+    );
+    setMostrarDivisao(true);
+  }
+
   function confirmarDivisao() {
     setErro(null);
     const partesValidas = partes
@@ -207,6 +226,7 @@ export default function ConciliacaoItem({
   const padrinhoSelecionado = padrinhosDisponiveis.find((p) => p.id === selecionado);
   const afilhadosSelecionado = padrinhoSelecionado?.afilhados ?? 0;
   const dica = dicaValor(transacao.valor, afilhadosSelecionado);
+  const divisaoHabitual = selecionado ? divisoesHabituais[selecionado] : undefined;
 
   return (
     <div className="flex flex-col gap-3 rounded-lg border border-border p-4">
@@ -229,7 +249,28 @@ export default function ConciliacaoItem({
               {afilhadosSelecionado} afilhado(s)
             </p>
           )}
-          {dica && (
+          {divisaoHabitual && (
+            <div className="mt-1 rounded-lg border border-brand-blue/40 bg-brand-blue/10 px-3 py-2 text-xs text-brand-blue-dark">
+              <p className="font-semibold">Costuma dividir esse PIX!</p>
+              <p>
+                {divisaoHabitual.partes
+                  .map(
+                    (p) =>
+                      `${p.nome}${p.valor != null ? ` (${formataValor(p.valor)})` : ""}`,
+                  )
+                  .join(" + ")}{" "}
+                — {divisaoHabitual.vezes}x assim.{" "}
+                <button
+                  type="button"
+                  onClick={() => aplicarDivisaoHabitual(divisaoHabitual)}
+                  className="font-bold underline underline-offset-2"
+                >
+                  Usar essa divisão
+                </button>
+              </p>
+            </div>
+          )}
+          {dica && !divisaoHabitual && (
             <div className="mt-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-800">
               <p className="font-semibold">⚠️ Valor não bate!</p>
               <p>
