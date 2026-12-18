@@ -99,12 +99,20 @@ export default async function PadrinhosPage({
             {count ?? 0} {filtroAtivo ? "encontrados" : "cadastrados"}.
           </p>
         </div>
-        <Link
-          href="/padrinhos/novo"
-          className="rounded-lg bg-brand-blue-dark px-4 py-2 text-sm font-semibold text-white transition-colors hover:opacity-90"
-        >
-          Novo cadastro
-        </Link>
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          <a
+            href="/api/padrinhos/exportar"
+            className="rounded-lg border border-brand-green-dark px-4 py-2 text-sm font-semibold text-brand-green-dark transition-colors hover:bg-brand-green/10"
+          >
+            Exportar ativos (Excel)
+          </a>
+          <Link
+            href="/padrinhos/novo"
+            className="rounded-lg bg-brand-blue-dark px-4 py-2 text-sm font-semibold text-white transition-colors hover:opacity-90"
+          >
+            Novo cadastro
+          </Link>
+        </div>
       </div>
 
       <ImportarFichasForm />
